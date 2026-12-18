@@ -1,0 +1,15 @@
+{
+  "description": "非技術者にも扱いやすいポートフォリオプラットフォーム（完全無料・閲覧自由・対象Discordサーバー所属者のみ登録/編集/公開）",
+  "engines": {
+    "node": ">=24"
+  },
+  "name": "portfolio-platform",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/server.mjs",
+    "start": "node --env-file-if-exists=.env src/server.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

@@ -1,0 +1,617 @@
+openapi: 3.1.0
+info:
+  title: portfolio-platform API
+  version: 0.1.0
+  description: |
+    非技術者にも扱いやすいポートフォリオプラットフォームの JSON API。
+    完全無料。公開ポートフォリオの閲覧は誰でも可能で、登録・編集・公開は
+    対象Discordサーバー所属者のみ。対象サーバーを離脱した利用者への対処
+    （停止等）は管理者が行う。
+
+    認証はログイン（Discord OIDC、開発時は開発用ログイン）で発行される
+    セッションクッキーによる。エラーは RFC 9457 の problem+json で返す。
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+paths:
+  /api/v1/auth/providers:
+    get:
+      summary: 利用可能なログインプロバイダ一覧
+      operationId: listAuthProviders
+      security: []
+      responses:
+        '200':
+          description: プロバイダ一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  providers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuthProvider'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me:
+    get:
+      summary: ログイン中の自分の情報
+      operationId: getMe
+      responses:
+        '200':
+          description: 自分の情報（未ログイン時は user が null 等、実装の表現に従う）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/portfolio:
+    put:
+      summary: 自分のポートフォリオ（プロフィール）を更新
+      operationId: updateMyPortfolio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioInput'
+      responses:
+        '200':
+          description: 更新後のポートフォリオ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/portfolio/publish:
+    post:
+      summary: 自分のポートフォリオを公開する
+      operationId: publishMyPortfolio
+      responses:
+        '200':
+          description: 公開後のポートフォリオ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/portfolio/unpublish:
+    post:
+      summary: 自分のポートフォリオを非公開にする
+      operationId: unpublishMyPortfolio
+      responses:
+        '200':
+          description: 非公開後のポートフォリオ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Portfolio'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/works:
+    get:
+      summary: 自分の作品一覧
+      operationId: listMyWorks
+      responses:
+        '200':
+          description: 作品一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  works:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Work'
+        default:
+          $ref: '#/components/responses/Problem'
+    post:
+      summary: 作品を作成
+      operationId: createMyWork
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkInput'
+      responses:
+        '201':
+          description: 作成した作品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/works/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      summary: 自分の作品を取得
+      operationId: getMyWork
+      responses:
+        '200':
+          description: 作品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      summary: 自分の作品を更新
+      operationId: updateMyWork
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkInput'
+      responses:
+        '200':
+          description: 更新後の作品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      summary: 自分の作品を削除
+      operationId: deleteMyWork
+      responses:
+        '204':
+          description: 削除完了
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/media:
+    post:
+      summary: 画像等のメディアをアップロード
+      operationId: uploadMyMedia
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: アップロードしたメディア
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/me/media/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      summary: 自分のメディアを削除
+      operationId: deleteMyMedia
+      responses:
+        '204':
+          description: 削除完了
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/public/portfolios/{handle}:
+    parameters:
+      - $ref: '#/components/parameters/Handle'
+    get:
+      summary: 公開ポートフォリオを取得（誰でも閲覧可）
+      operationId: getPublicPortfolio
+      security: []
+      responses:
+        '200':
+          description: 公開ポートフォリオ（作品一覧を含む）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPortfolio'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/public/portfolios/{handle}/works/{slug}:
+    parameters:
+      - $ref: '#/components/parameters/Handle'
+      - $ref: '#/components/parameters/Slug'
+    get:
+      summary: 公開作品を取得（誰でも閲覧可）
+      operationId: getPublicWork
+      security: []
+      responses:
+        '200':
+          description: 公開作品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Work'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/public/reports:
+    post:
+      summary: 公開コンテンツを通報する
+      operationId: createReport
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportInput'
+      responses:
+        '201':
+          description: 受け付けた通報
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/users:
+    get:
+      summary: 利用者一覧（管理者のみ）
+      operationId: listAdminUsers
+      responses:
+        '200':
+          description: 利用者一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminUser'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/users/{id}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: 利用者を停止する（管理者のみ。対象サーバー離脱時の対処等）
+      operationId: suspendAdminUser
+      responses:
+        '200':
+          description: 停止後の利用者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/users/{id}/unsuspend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      summary: 利用者の停止を解除する（管理者のみ）
+      operationId: unsuspendAdminUser
+      responses:
+        '200':
+          description: 解除後の利用者
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/reports:
+    get:
+      summary: 通報一覧（管理者のみ）
+      operationId: listAdminReports
+      responses:
+        '200':
+          description: 通報一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Report'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/reports/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      summary: 通報の状態を更新する（管理者のみ）
+      operationId: updateAdminReport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  description: 通報の処理状態（例 open / resolved / dismissed）
+                note:
+                  type: string
+                  description: 管理者メモ
+      responses:
+        '200':
+          description: 更新後の通報
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        default:
+          $ref: '#/components/responses/Problem'
+  /api/v1/admin/registration:
+    put:
+      summary: 登録モードを変更する（管理者のみ）
+      operationId: updateAdminRegistration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '200':
+          description: 変更後の登録設定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registration'
+        default:
+          $ref: '#/components/responses/Problem'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: ログイン時に発行されるセッションクッキー（DB保存セッション）。
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Handle:
+      name: handle
+      in: path
+      required: true
+      description: 公開ポートフォリオのハンドル（/u/{handle}）
+      schema:
+        type: string
+    Slug:
+      name: slug
+      in: path
+      required: true
+      description: 作品のスラッグ（/u/{handle}/works/{slug}）
+      schema:
+        type: string
+  responses:
+    Problem:
+      description: エラー（RFC 9457 problem+json）
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    AuthProvider:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+          example: discord
+        name:
+          type: string
+          example: Discord
+        loginUrl:
+          type: string
+          example: /auth/login/discord
+    Me:
+      type: object
+      additionalProperties: true
+      properties:
+        user:
+          type: [object, 'null']
+          additionalProperties: true
+          description: ログイン中の利用者。未ログイン時は null 等
+        portfolio:
+          type: [object, 'null']
+          additionalProperties: true
+    PortfolioInput:
+      type: object
+      additionalProperties: true
+      description: ポートフォリオ（プロフィール）の入力。項目はGUIのフォームに対応する
+      properties:
+        handle:
+          type: string
+        displayName:
+          type: string
+        bio:
+          type: string
+        avatarMediaId:
+          type: [string, 'null']
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              label:
+                type: string
+              url:
+                type: string
+                format: uri
+    Portfolio:
+      allOf:
+        - $ref: '#/components/schemas/PortfolioInput'
+        - type: object
+          additionalProperties: true
+          properties:
+            id:
+              type: string
+            published:
+              type: boolean
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    PublicPortfolio:
+      allOf:
+        - $ref: '#/components/schemas/Portfolio'
+        - type: object
+          properties:
+            works:
+              type: array
+              items:
+                $ref: '#/components/schemas/Work'
+    WorkInput:
+      type: object
+      additionalProperties: true
+      properties:
+        title:
+          type: string
+        slug:
+          type: string
+        summary:
+          type: string
+        body:
+          type: string
+        coverMediaId:
+          type: [string, 'null']
+        tags:
+          type: array
+          items:
+            type: string
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              label:
+                type: string
+              url:
+                type: string
+                format: uri
+        published:
+          type: boolean
+    Work:
+      allOf:
+        - $ref: '#/components/schemas/WorkInput'
+        - type: object
+          additionalProperties: true
+          properties:
+            id:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    Media:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+          example: /media/{id}
+        contentType:
+          type: string
+        size:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    ReportInput:
+      type: object
+      additionalProperties: true
+      properties:
+        targetType:
+          type: string
+          description: 通報対象の種別（例 portfolio / work）
+        targetId:
+          type: string
+        handle:
+          type: string
+        slug:
+          type: string
+        reason:
+          type: string
+        detail:
+          type: string
+        contact:
+          type: string
+    Report:
+      allOf:
+        - $ref: '#/components/schemas/ReportInput'
+        - type: object
+          additionalProperties: true
+          properties:
+            id:
+              type: string
+            status:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    AdminUser:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        handle:
+          type: [string, 'null']
+        displayName:
+          type: [string, 'null']
+        discordId:
+          type: [string, 'null']
+        suspended:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    Registration:
+      type: object
+      additionalProperties: true
+      properties:
+        mode:
+          type: string
+          enum: [open, invite, closed]
+          description: open=対象サーバー所属者へ開放 / invite=招待コード必須 / closed=登録停止

@@ -1,0 +1,85 @@
+# SQLite（NFS 上の PVC）を単一プロセスで扱うため replicas: 1 固定。
+# ローリング更新で新旧が同時起動して DB を二重に開かないよう strategy は Recreate。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portfolio-platform
+  namespace: portfolio-platform
+  labels:
+    app.kubernetes.io/name: portfolio-platform
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: portfolio-platform
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: portfolio-platform
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        # NFS 上の /data を非rootで読み書きできるようグループを合わせる
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # TODO: ビルドして push したイメージに置換する
+          image: portfolio-platform:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: portfolio-platform-config
+            - secretRef:
+                name: portfolio-platform-secret
+          env:
+            - name: DATA_DIR
+              value: /data
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: portfolio-platform-data
+        - name: tmp
+          emptyDir: {}

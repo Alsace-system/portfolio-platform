@@ -1,0 +1,28 @@
+# host は公開ドメインに置換し、ConfigMap の BASE_URL と合わせること。
+# TLS は環境に合わせて有効化する（cert-manager を使う場合は annotations と tls を有効化）。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: portfolio-platform
+  namespace: portfolio-platform
+  labels:
+    app.kubernetes.io/name: portfolio-platform
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  # ingressClassName: nginx
+  # tls:
+  #   - hosts:
+  #       - portfolio.example.com
+  #     secretName: portfolio-platform-tls
+  rules:
+    - host: portfolio.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: portfolio-platform
+                port:
+                  name: http
