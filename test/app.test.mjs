@@ -323,6 +323,60 @@ test('departed member: editing stops, page stays until admin acts, rejoin restor
   assert.equal((await anon.get('/u/alice')).status, 200);
 });
 
+test('skills, career and tag filter (FR-E10 / FR-P03 / FR-P04)', async () => {
+  const alice = new Client();
+  await devLogin(alice, { email: 'alice@example.com', name: 'アリス', member: true });
+  // API objects form; duplicates and blank career titles are dropped.
+  let res = await alice.request('PUT', '/api/v1/me/portfolio', {
+    json: {
+      headline: 'イラストレーター', bio: '自己紹介です',
+      skills: ['イラスト', '動画編集', 'イラスト', ''],
+      career: [
+        { period: '2024年4月〜', title: '○○サークル', description: 'ポスター制作を担当' },
+        { period: '2023年', title: '', description: 'タイトルなしは除外' },
+      ],
+    },
+  });
+  assert.equal(res.status, 200);
+  const me = await (await alice.get('/api/v1/me')).json();
+  assert.deepEqual(me.portfolio.skills, ['イラスト', '動画編集']);
+  assert.equal(me.portfolio.career.length, 1);
+
+  // A partial update that omits skills/career must not wipe them.
+  res = await alice.request('PUT', '/api/v1/me/portfolio', { json: { headline: 'イラストレーター', bio: '自己紹介です' } });
+  assert.equal(res.status, 200);
+  const me2 = await (await alice.get('/api/v1/me')).json();
+  assert.deepEqual(me2.portfolio.skills, ['イラスト', '動画編集']);
+
+  // Second work with a different tag, then publish.
+  res = await alice.request('POST', '/api/v1/me/works', {
+    json: { title: '動画作品', summary: '概要', tags: ['動画'], visibility: 'public', body_blocks: [] },
+  });
+  assert.equal(res.status, 201);
+  await alice.request('POST', '/api/v1/me/portfolio/publish', { json: { visibility: 'public' } });
+
+  const anon = new Client();
+  const page = await anon.text(await anon.get('/u/alice'));
+  assert.match(page, /<h2>スキル<\/h2>/);
+  assert.match(page, /動画編集/);
+  assert.match(page, /<h2>経歴<\/h2>/);
+  assert.match(page, /○○サークル/);
+  assert.match(page, /ポスター制作/);
+  assert.match(page, /ポスター制作/);
+  assert.match(page, /動画作品/);
+
+  const filtered = await anon.text(await anon.get('/u/alice?tag=' + encodeURIComponent('動画')));
+  assert.match(filtered, /動画作品/);
+  assert.doesNotMatch(filtered, /<h3>ポスター制作<\/h3>/);
+  const noMatch = await anon.text(await anon.get('/u/alice?tag=' + encodeURIComponent('存在しない')));
+  assert.match(noMatch, /作品はありません/);
+
+  // Public API snapshot carries skills/career too.
+  const snap = await (await anon.get('/api/v1/public/portfolios/alice')).json();
+  assert.deepEqual(snap.profile.skills, ['イラスト', '動画編集']);
+  assert.equal(snap.profile.career[0].title, '○○サークル');
+});
+
 test('account deletion removes data and reserves the handle', async () => {
   const bob = new Client();
   await devLogin(bob, { email: 'bob@example.com', name: 'ボブ' });

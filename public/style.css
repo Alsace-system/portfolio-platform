@@ -145,3 +145,11 @@ blockquote { border-left: 4px solid var(--accent); margin-left: 0; padding-left:
   }
   .link-row { grid-template-columns: 1fr; }
 }
+.tag-filter { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0 1rem; }
+.tag-filter .tag { text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; padding: .3rem .9rem; }
+.tag-filter .tag-active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.career-list { list-style: none; padding: 0; margin: 0 0 1.5rem; border-left: 3px solid var(--accent); }
+.career-list li { padding: .35rem 0 .35rem 1rem; position: relative; }
+.career-list li::before { content: ''; position: absolute; left: -7px; top: .8rem; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
+.career-list p { margin: .2rem 0 0; }
+.career-period { display: block; color: var(--muted); font-size: .9rem; }

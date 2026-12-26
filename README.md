@@ -8,6 +8,7 @@
 - 対象サーバーを離脱した利用者への対処（停止など）は管理者が行います。
 
 設計の詳細は [`docs/design.md`](docs/design.md) と [`docs/adr/`](docs/adr/) を、JSON API の契約は [`api/openapi.yaml`](api/openapi.yaml) を参照してください。
+実 Discord アプリの値が必要な検証（所属確認の実測・デプロイ実測）は未確認で、運営者が [`docs/verification-checklist.md`](docs/verification-checklist.md) に沿って実環境で確認します。
 
 ## 技術構成
 
@@ -151,4 +152,6 @@ docker compose up --build
 - 単一レプリカ運用です（SQLite + NFS のため水平スケール不可。更新時は短時間停止します）。
 - アップロード画像のリサイズ・変換は行いません（原寸のまま配信します）。
 - ログイン手段は Discord OIDC のみです（開発用ログインはローカル開発専用）。
+- 実 Discord アプリでの所属確認は未確認です（上記チェックリスト参照）。
+- スキル・経歴（プロフィール編集）と公開ページのタグ絞り込み（`/u/{handle}?tag=…`）に対応しています。変更履歴・復元と他 IdP 連携は未実装です。
 - 登録・編集・公開は対象 Discord サーバー所属者に限られます。閲覧は誰でも可能です。

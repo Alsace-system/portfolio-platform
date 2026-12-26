@@ -138,6 +138,8 @@ export function createApp(config) {
         headline: portfolio.headline, bio: portfolio.bio, location: portfolio.location,
         links: JSON.parse(portfolio.links || '[]'),
         accent_color: portfolio.accent_color, theme: portfolio.theme,
+        skills: JSON.parse(portfolio.skills || '[]'),
+        career: JSON.parse(portfolio.career || '[]'),
         show_email: !!portfolio.show_email,
         email: portfolio.show_email ? user.email : null,
         avatar_media_id: portfolio.avatar_media_id,
@@ -267,6 +269,30 @@ export function createApp(config) {
     return [...new Set(arr.map((t) => String(t).trim().slice(0, 30)).filter(Boolean))].slice(0, 10);
   }
 
+  function parseSkills(raw) {
+    const arr = Array.isArray(raw) ? raw : String(raw || '').split(/[,\n]/);
+    return [...new Set(arr.map((t) => String(t).trim().slice(0, 40)).filter(Boolean))].slice(0, 30);
+  }
+
+  // Career entries: API objects {period, title, description}, or form lines
+  // "期間 | タイトル | 説明" (description optional). Title is required.
+  function parseCareer(raw) {
+    const entries = Array.isArray(raw) ? raw : String(raw || '').split('\n').map((line) => {
+      const parts = line.split(/[|｜]/).map((s) => s.trim());
+      if (parts.length >= 3) return { period: parts[0], title: parts[1], description: parts.slice(2).join(' | ') };
+      if (parts.length === 2) return { period: parts[0], title: parts[1], description: '' };
+      return { period: '', title: parts[0] || '', description: '' };
+    });
+    return entries
+      .map((e) => ({
+        period: String(e?.period || '').trim().slice(0, 60),
+        title: String(e?.title || '').trim().slice(0, 120),
+        description: String(e?.description || '').trim().slice(0, 1000),
+      }))
+      .filter((e) => e.title)
+      .slice(0, 30);
+  }
+
   function updateProfile(user, data) {
     const portfolio = portfolioOf(user.id);
     if (data.version !== undefined && Number(data.version) !== portfolio.version) {
@@ -279,12 +305,18 @@ export function createApp(config) {
       const media = db.prepare('SELECT id FROM media WHERE id = ? AND user_id = ?').get(avatarId, user.id);
       if (!media) avatarId = null;
     }
+    // skills/career keep their stored value when the caller omits them
+    // (e.g. a partial API update), so existing data is never wiped by accident.
+    const skills = data.skills === undefined ? JSON.parse(portfolio.skills || '[]') : parseSkills(data.skills);
+    const career = data.career === undefined ? JSON.parse(portfolio.career || '[]') : parseCareer(data.career);
     db.prepare(`UPDATE portfolios SET headline = ?, bio = ?, location = ?, links = ?,
       accent_color = ?, theme = ?, show_email = ?, avatar_media_id = ?,
+      skills = ?, career = ?,
       version = version + 1, updated_at = ? WHERE id = ?`)
       .run(String(data.headline || '').slice(0, 120), String(data.bio || '').slice(0, 3000),
         String(data.location || '').slice(0, 80), JSON.stringify(parseLinks(data.links, 10)),
-        accent, theme, data.show_email ? 1 : 0, avatarId, nowIso(), portfolio.id);
+        accent, theme, data.show_email ? 1 : 0, avatarId,
+        JSON.stringify(skills), JSON.stringify(career), nowIso(), portfolio.id);
     if (data.display_name !== undefined && String(data.display_name).trim()) {
       db.prepare('UPDATE users SET display_name = ? WHERE id = ?')
         .run(String(data.display_name).trim().slice(0, 60), user.id);
@@ -555,6 +587,7 @@ export function createApp(config) {
       ['肩書き', !!portfolio.headline, '/app/profile'],
       ['自己紹介', !!portfolio.bio, '/app/profile'],
       ['アイコン画像', !!portfolio.avatar_media_id, '/app/media'],
+      ['スキル・経歴', JSON.parse(portfolio.skills || '[]').length > 0 || JSON.parse(portfolio.career || '[]').length > 0, '/app/profile'],
       ['作品を1つ以上', works.length > 0, '/app/works/new'],
       ['公開中', !!portfolio.published_snapshot, null],
     ];
@@ -620,6 +653,10 @@ export function createApp(config) {
         <label>所在地（公開されます。詳しく書きすぎないでください）<input name="location" maxlength="80" value="${esc(portfolio.location)}" placeholder="例: 東京"></label>
         <label>アイコン画像<select name="avatar_media_id">${mediaOptions(user, portfolio.avatar_media_id)}</select>
           <span class="muted">画像は<a href="/app/media">画像ページ</a>でアップロードできます。</span></label>
+        <label>スキル（カンマ区切り、最大30個）
+          <input name="skills" value="${esc(JSON.parse(portfolio.skills || '[]').join(', '))}" placeholder="例: イラスト, 動画編集, HTML"></label>
+        <label>経歴・学歴（1行に1つ。「期間 | タイトル | 説明」の形で書いてください。説明は省略できます）
+          <textarea name="career" rows="5" placeholder="例: 2024年4月〜 | ○○サークル | ポスター制作を担当&#10;2023年 | ○○コンテスト入賞">${esc(JSON.parse(portfolio.career || '[]').map((e) => [e.period, e.title, e.description].filter(Boolean).join(' | ')).join('\n'))}</textarea></label>
         <fieldset><legend>外部リンク</legend>${linkRows(JSON.parse(portfolio.links || '[]'), 10)}</fieldset>
         <label>アクセント色<input type="color" name="accent_color" value="${esc(portfolio.accent_color)}"></label>
         <label>テーマ<select name="theme">
@@ -1010,7 +1047,7 @@ export function createApp(config) {
       const snap = found.snapshot;
       ensureCsrf(ctx);
       return page(ctx, snap.profile.display_name,
-        renderPortfolio(snap) + reportForm(ctx.csrf, 'portfolio', found.portfolioId, seg[1]),
+        renderPortfolio(snap, { activeTag: ctx.query.get('tag') || '' }) + reportForm(ctx.csrf, 'portfolio', found.portfolioId, seg[1]),
         { noindex: snap.visibility !== 'public',
           og: { title: snap.profile.display_name, description: snap.profile.headline || snap.profile.bio?.slice(0, 120),
                 image: snap.profile.avatar_media_id ? `${config.baseUrl}/media/${snap.profile.avatar_media_id}` : null } });
@@ -1178,7 +1215,7 @@ export function createApp(config) {
     if (method === 'GET' && pathname === '/app/preview') {
       if (!requireOnboarded(ctx)) return;
       const portfolio = portfolioOf(ctx.user.id);
-      return page(ctx, 'プレビュー', renderPortfolio(draftSnapshot(ctx.user, portfolio), { preview: true }), { noindex: true });
+      return page(ctx, 'プレビュー', renderPortfolio(draftSnapshot(ctx.user, portfolio), { preview: true, activeTag: ctx.query.get('tag') || '' }), { noindex: true });
     }
     if (method === 'POST' && (pathname === '/app/publish' || pathname === '/app/unpublish')) {
       if (!requireEditable(ctx)) return;
@@ -1206,6 +1243,7 @@ export function createApp(config) {
         location: form.get('location'), links: linksFromForm(form, 10),
         accent_color: form.get('accent_color'), theme: form.get('theme'),
         show_email: form.get('show_email') === '1', avatar_media_id: form.get('avatar_media_id') || null,
+        skills: form.get('skills') ?? undefined, career: form.get('career') ?? undefined,
         version: form.get('version'),
       });
       if (isAutosave(ctx)) return json(ctx.res, 200, { ok: true, version: portfolio.version, saved_at: nowIso() });
@@ -1362,6 +1400,8 @@ export function createApp(config) {
         links: JSON.parse(portfolio.links || '[]'), accent_color: portfolio.accent_color,
         theme: portfolio.theme, visibility: portfolio.visibility,
         avatar_media_id: portfolio.avatar_media_id,
+        skills: JSON.parse(portfolio.skills || '[]'),
+        career: JSON.parse(portfolio.career || '[]'),
       },
       works,
       media: media.map((m) => ({ id: m.id, mime: m.mime, alt_text: m.alt_text, byte_size: m.byte_size, file: `media/${m.storage_key}` })),
@@ -1571,6 +1611,8 @@ export function createApp(config) {
             headline: portfolio.headline, bio: portfolio.bio, location: portfolio.location,
             links: JSON.parse(portfolio.links || '[]'), accent_color: portfolio.accent_color,
             theme: portfolio.theme, visibility: portfolio.visibility,
+            skills: JSON.parse(portfolio.skills || '[]'),
+            career: JSON.parse(portfolio.career || '[]'),
             published: !!portfolio.published_snapshot, version: portfolio.version,
           },
         });

@@ -73,6 +73,8 @@ export function openDb(dataDir) {
       moderation_hidden INTEGER NOT NULL DEFAULT 0,
       show_email INTEGER NOT NULL DEFAULT 0,
       avatar_media_id TEXT,
+      skills TEXT NOT NULL DEFAULT '[]',
+      career TEXT NOT NULL DEFAULT '[]',
       published_snapshot TEXT,
       published_at TEXT,
       version INTEGER NOT NULL DEFAULT 1,
@@ -140,6 +142,14 @@ export function openDb(dataDir) {
       reusable_at TEXT NOT NULL
     );
   `);
+  // Additive migrations for databases created before a column existed.
+  const portfolioCols = db.prepare('PRAGMA table_info(portfolios)').all().map((r) => r.name);
+  if (!portfolioCols.includes('skills')) {
+    db.exec("ALTER TABLE portfolios ADD COLUMN skills TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!portfolioCols.includes('career')) {
+    db.exec("ALTER TABLE portfolios ADD COLUMN career TEXT NOT NULL DEFAULT '[]'");
+  }
   return db;
 }
 

@@ -469,6 +469,24 @@ components:
               url:
                 type: string
                 format: uri
+        skills:
+          type: array
+          description: スキル一覧（タグ式、最大30個）。省略時は既存値を保持
+          items:
+            type: string
+        career:
+          type: array
+          description: 経歴・学歴タイムライン（最大30件）。省略時は既存値を保持
+          items:
+            type: object
+            properties:
+              period:
+                type: string
+                example: 2024年4月〜
+              title:
+                type: string
+              description:
+                type: string
     Portfolio:
       allOf:
         - $ref: '#/components/schemas/PortfolioInput'

@@ -86,11 +86,30 @@ function workCard(handle, work) {
 }
 
 /** Render a portfolio snapshot (published) or a draft-shaped object (preview). */
-export function renderPortfolio(snapshot, { preview = false } = {}) {
+export function renderPortfolio(snapshot, { preview = false, activeTag = '' } = {}) {
   const p = snapshot.profile;
   const accent = /^#[0-9a-fA-F]{6}$/.test(p.accent_color || '') ? p.accent_color : '#2563eb';
   const listed = snapshot.works.filter((w) =>
     preview ? true : (snapshot.visibility === 'public' ? w.visibility === 'public' : w.visibility !== 'draft'));
+  // Tag filter (FR-P03): only tags actually present on listed works are offered,
+  // and an unknown tag simply yields an empty list with a way back.
+  const allTags = [...new Set(listed.flatMap((w) => w.tags || []))];
+  const tag = allTags.includes(activeTag) ? activeTag : (activeTag || '');
+  const shown = tag ? listed.filter((w) => (w.tags || []).includes(tag)) : listed;
+  const basePath = preview ? '/app/preview' : `/u/${encodeURIComponent(p.handle || '')}`;
+  const tagFilter = allTags.length ? `<nav class="tag-filter" aria-label="タグで絞り込む">
+    <a class="tag${tag ? '' : ' tag-active'}" href="${basePath}">すべて</a>
+    ${allTags.map((t) => `<a class="tag${t === tag ? ' tag-active' : ''}" href="${basePath}?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}
+  </nav>` : '';
+  const skills = Array.isArray(p.skills) ? p.skills.filter(Boolean) : [];
+  const skillsHtml = skills.length
+    ? `<h2>スキル</h2><p class="tags">${skills.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</p>` : '';
+  const career = Array.isArray(p.career) ? p.career.filter((e) => e && e.title) : [];
+  const careerHtml = career.length ? `<h2>経歴</h2><ol class="career-list">${career.map((e) => `<li>
+    ${e.period ? `<span class="career-period">${esc(e.period)}</span>` : ''}
+    <strong>${esc(e.title)}</strong>
+    ${e.description ? `<p>${esc(e.description).replaceAll('\n', '<br>')}</p>` : ''}
+  </li>`).join('')}</ol>` : '';
   const avatar = p.avatar_media_id
     ? `<img class="avatar" src="/media/${esc(p.avatar_media_id)}" alt="${esc(p.display_name)}">`
     : `<div class="avatar avatar-empty" aria-hidden="true">${esc((p.display_name || '?').slice(0, 1))}</div>`;
@@ -105,10 +124,13 @@ export function renderPortfolio(snapshot, { preview = false } = {}) {
     </div>
     ${p.bio ? `<div class="bio">${esc(p.bio).replaceAll('\n', '<br>')}</div>` : ''}
     ${renderLinks(p.links)}
+    ${skillsHtml}
+    ${careerHtml}
     <h2>作品・実績</h2>
-    ${listed.length
-      ? `<div class="work-grid">${listed.map((w) => workCard(p.handle, w)).join('')}</div>`
-      : '<p class="muted">公開中の作品はまだありません。</p>'}
+    ${tagFilter}
+    ${shown.length
+      ? `<div class="work-grid">${shown.map((w) => workCard(p.handle, w)).join('')}</div>`
+      : `<p class="muted">${tag ? `タグ「${esc(tag)}」の作品はありません。` : '公開中の作品はまだありません。'}</p>`}
   </section>`;
 }
 
