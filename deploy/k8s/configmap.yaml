@@ -1,0 +1,30 @@
+# 非秘密の設定。プレースホルダ（example / 000...）は適用前に実値へ置換すること。
+# 秘密情報（DISCORD_CLIENT_SECRET、INVITE_CODES）は Secret 側に置く。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portfolio-platform-config
+  namespace: portfolio-platform
+  labels:
+    app.kubernetes.io/name: portfolio-platform
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  HOST: "0.0.0.0"
+  DATA_DIR: "/data"
+  # 公開URL（Ingress の host と合わせる）
+  BASE_URL: "https://portfolio.example.com"
+  SITE_NAME: "ポートフォリオプラットフォーム"
+  TERMS_VERSION: "2026-12-18"
+  # Discord アプリケーションの Client ID（秘密ではない）
+  DISCORD_CLIENT_ID: "000000000000000000"
+  # 登録・編集・公開を許可する対象Discordサーバー（guild）ID。複数はカンマ区切り
+  DISCORD_GUILD_IDS: "000000000000000000"
+  # 省略時は BASE_URL + /auth/callback/discord が使われる。明示する場合はコメントを外す
+  # DISCORD_REDIRECT_URI: "https://portfolio.example.com/auth/callback/discord"
+  # 管理者にする Discord ユーザーID。複数はカンマ区切り
+  ADMIN_DISCORD_IDS: "000000000000000000"
+  # open: 対象サーバー所属者へ開放 / invite: 招待コード必須 / closed: 登録停止
+  REGISTRATION_MODE: "open"
+  # 開発用ログインは本番では有効化しない
+  ALLOW_DEV_LOGIN: "0"

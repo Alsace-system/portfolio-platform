@@ -1,0 +1,11 @@
+# secret.example.yaml は意図的に含めない（実値の Secret は別途作成する）。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: portfolio-platform
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml

@@ -1,0 +1,19 @@
+# 永続データ（SQLite DB と media/）用 PVC。NFS 上に置く想定で ReadWriteMany。
+# storageClassName は環境の NFS プロビジョナに合わせて置換すること。
+# 注意: SQLite を NFS 上に置くため単一レプリカ運用（deployment.yaml 参照）。
+# NFS 自体はバックアップではないため、別場所へのコピーと復元演習を併せて行うこと。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: portfolio-platform-data
+  namespace: portfolio-platform
+  labels:
+    app.kubernetes.io/name: portfolio-platform
+spec:
+  accessModes:
+    - ReadWriteMany
+  # TODO: 環境の NFS StorageClass 名に置換する
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 10Gi

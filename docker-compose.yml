@@ -1,0 +1,21 @@
+# ローカル確認・小規模運用向け。永続データは名前付きボリューム data に置く。
+services:
+  app:
+    build: .
+    image: portfolio-platform:latest
+    container_name: portfolio-platform
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # コンテナ内ではボリュームのマウント先に固定する
+      DATA_DIR: /data
+      HOST: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    volumes:
+      - data:/data
+
+volumes:
+  data:
