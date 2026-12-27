@@ -67,7 +67,7 @@ export function openDb(dataDir) {
       bio TEXT NOT NULL DEFAULT '',
       location TEXT NOT NULL DEFAULT '',
       links TEXT NOT NULL DEFAULT '[]',
-      accent_color TEXT NOT NULL DEFAULT '#2563eb',
+      accent_color TEXT NOT NULL DEFAULT '#9a3b26',
       theme TEXT NOT NULL DEFAULT 'simple',
       visibility TEXT NOT NULL DEFAULT 'draft',
       moderation_hidden INTEGER NOT NULL DEFAULT 0,

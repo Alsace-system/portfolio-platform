@@ -22,9 +22,10 @@
 前提: Node.js 24 以上。
 
 ```sh
-cp .env.example .env   # 必要に応じて編集
-npm start              # http://localhost:3000
+npm start              # http://localhost:3000（.env が無くても既定値で起動する）
 ```
+
+Discord ログイン等を設定する場合は、先に `cp .env.example .env` して編集してください。
 
 開発中は自動再起動付きで起動できます。
 
@@ -78,19 +79,64 @@ npm test
 
 ## Docker
 
+`.env` が無くても既定値で起動します（Discord ログインは未設定のまま）。
+
+```sh
+docker compose up -d --build   # http://localhost:3000
+```
+
+Discord ログイン等を設定する場合は、先に `.env` を作って編集してから起動してください。`.env` がある場合は自動で読み込まれます。
+
 ```sh
 cp .env.example .env   # 編集する。BASE_URL 等を実環境に合わせる
-docker compose up --build
+docker compose up -d --build
 ```
 
 - イメージは `node:24-alpine` ベース、非 root ユーザーで実行し、`DATA_DIR=/data` をボリュームにマウントします。
 - `HEALTHCHECK` は `GET /healthz` を確認します。
+- `.env` を任意にする指定（`env_file` の `required: false`）には Docker Compose v2.24 以上が必要です。古い Compose でエラーになる場合は `cp .env.example .env` してから起動してください。
+
+### GitHub Actions による自動 build / ghcr.io への自動 push
+
+[`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml) が、テスト → Docker build → 起動確認（`GET /healthz`）→ [ghcr.io](https://ghcr.io) への push を自動で行います。認証は `GITHUB_TOKEN` のみで、追加のシークレット登録は不要です。イメージは `linux/amd64` と `linux/arm64` のマルチアーキテクチャです。
+
+公開先は `ghcr.io/alsace-system/portfolio-platform` で、タグは次のとおりです。
+
+| きっかけ | 付くタグ |
+| --- | --- |
+| `dev` ブランチへ push | `dev`、`sha-<短縮SHA>` |
+| `main` ブランチへ push | `main`、`latest`、`sha-<短縮SHA>` |
+| `v1.2.3` タグを push | `1.2.3`、`1.2`、`latest`、`sha-<短縮SHA>` |
+| Actions 画面から手動実行 | 実行したブランチ／タグに応じた上記のタグ |
+| Pull Request | push しない（テスト・build・起動確認のみ） |
+
+`dev` / `main` / `latest` は更新のたびに中身が変わる可変タグです。本番で固定したい場合は `sha-<短縮SHA>` や `1.2.3` のような不変タグを使ってください。
+
+公開イメージで起動する場合は、ローカル build の代わりに pull します（`docker-compose.yml` の既定イメージは `:dev` です）。
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+# 特定バージョンに固定する場合
+PORTFOLIO_IMAGE=ghcr.io/alsace-system/portfolio-platform:sha-abc1234 docker compose pull
+PORTFOLIO_IMAGE=ghcr.io/alsace-system/portfolio-platform:sha-abc1234 docker compose up -d --no-build
+```
+
+> **初回公開時の注意:** パッケージは初回 push 時点では**非公開**です。非公開のまま使う場合は、pull する側で `read:packages` 権限の Personal Access Token（classic）を使って `docker login ghcr.io` してください。誰でも pull できるようにしたい場合は、GitHub の Packages → `portfolio-platform` → Package settings → Change visibility で Public に変更します（一度 Public にすると Private には戻せません）。push が権限エラーで失敗する場合は、リポジトリ／Organization の Settings → Actions → General → Workflow permissions と、パッケージ側のアクセス設定を確認してください。
 
 ## Kubernetes / NFS デプロイの要点
 
 マニフェストは [`deploy/k8s/`](deploy/k8s/) にあります（namespace / configmap / pvc / deployment / service / ingress / kustomization、Secret は `secret.example.yaml` が雛形）。
 
-1. イメージをビルドしてレジストリへ push し、`deployment.yaml` の `image` を置換する。
+1. イメージは GitHub Actions が `ghcr.io/alsace-system/portfolio-platform` へ自動公開します。`deployment.yaml` の `image` は既定で `:dev`（可変タグ、`imagePullPolicy: Always`）なので、本番では `:sha-<短縮SHA>` や `:1.2.3` のような不変タグへの置換を推奨します。パッケージが非公開の場合は、`read:packages` 権限の Personal Access Token（classic）で docker-registry Secret を作り、Deployment の `imagePullSecrets` に指定してください。
+
+   ```sh
+   kubectl create secret docker-registry ghcr-secret \
+     --namespace portfolio-platform \
+     --docker-server=ghcr.io \
+     --docker-username=<GitHubユーザー名> \
+     --docker-password=<read:packages権限のPAT>
+   ```
 2. `configmap.yaml` のプレースホルダ（`BASE_URL`、`DISCORD_CLIENT_ID`、`DISCORD_GUILD_IDS`、`ADMIN_DISCORD_IDS` 等）を実値に置換する。
 3. Secret を作成する（`secret.example.yaml` は kustomization に含まれません。実値入りのファイルはコミットしないこと）。
 
@@ -141,7 +187,9 @@ docker compose up --build
 ├── deploy/
 │   └── k8s/              # Kubernetes マニフェスト（NFS PVC 前提）
 ├── docs/                 # 設計書・ADR
+├── .github/workflows/    # GitHub Actions（テスト・Docker build・ghcr.io へ push）
 ├── Dockerfile
+├── .dockerignore
 ├── docker-compose.yml
 ├── .env.example
 └── package.json

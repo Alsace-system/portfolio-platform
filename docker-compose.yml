@@ -1,12 +1,21 @@
 # ローカル確認・小規模運用向け。永続データは名前付きボリューム data に置く。
+# イメージは GitHub Actions が ghcr.io へ自動公開するものが既定（:dev）。
+#   公開イメージで起動: docker compose pull && docker compose up -d --no-build
+#   ローカルで build:   docker compose up -d --build
+# 特定バージョンに固定する場合は PORTFOLIO_IMAGE で上書きする
+# （例: PORTFOLIO_IMAGE=ghcr.io/alsace-system/portfolio-platform:sha-abc1234）。
+# パッケージが非公開の間は pull に ghcr.io へのログインが必要（README 参照）。
 services:
   app:
     build: .
-    image: portfolio-platform:latest
+    image: ${PORTFOLIO_IMAGE:-ghcr.io/alsace-system/portfolio-platform:dev}
     container_name: portfolio-platform
     restart: unless-stopped
+    # .env は任意。無くても既定値で起動する（Discord ログイン等を使う場合は
+    # cp .env.example .env して編集する）。required: false は Compose v2.24+。
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       # コンテナ内ではボリュームのマウント先に固定する
       DATA_DIR: /data

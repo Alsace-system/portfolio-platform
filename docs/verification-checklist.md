@@ -28,7 +28,8 @@
 
 ## 2. デプロイ実測
 
-- [ ] `docker compose up --build` でイメージがビルドでき、`/healthz` が 200 を返す
+- [ ] `.env` が無い状態で `docker compose up -d --build` が通り（env file not found にならず）、`/healthz` が 200 を返す
+- [ ] `.env` がある状態でも `docker compose up -d --build` で起動し、設定値が反映される
 - [ ] k8s マニフェストのプレースホルダを実値に置換し `kubectl apply -k deploy/k8s/ --dry-run=server` が通る
 - [ ] NFS PVC 上で DB・`media/` が永続化され、Pod 再作成後もデータが残る
 - [ ] `DATA_DIR` のバックアップ取得と復元演習を 1 回実施する（設計書 §14）

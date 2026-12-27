@@ -377,6 +377,75 @@ test('skills, career and tag filter (FR-E10 / FR-P03 / FR-P04)', async () => {
   assert.equal(snap.profile.career[0].title, '○○サークル');
 });
 
+test('GUI publish flow: no dead public link, no draft trap, owner-facing 404', async () => {
+  const carol = new Client();
+  await devLogin(carol, { email: 'carol@example.com', name: 'キャロル' });
+  await onboard(carol, 'carol', 'キャロル');
+
+  // Before publishing, the dashboard must not present the (404ing) public
+  // URL as a live link, and must say why it does not open yet.
+  const dashBefore = await carol.text(await carol.get('/app'));
+  assert.doesNotMatch(dashBefore, /<a[^>]*href="\/u\/carol"/);
+  assert.match(dashBefore, /まだ公開されていないため/);
+  // The publish form must not offer "draft" (pressing 公開する with draft
+  // selected used to unpublish the page).
+  const publishSelect = dashBefore.match(/<select name="visibility">([\s\S]*?)<\/select>/)[1];
+  assert.doesNotMatch(publishSelect, /value="draft"/);
+  assert.match(publishSelect, /value="public"/);
+
+  // The owner opening their own unpublished URL gets an explanation and a
+  // way to fix it; an anonymous visitor still gets a plain 404.
+  const owner404 = await carol.get('/u/carol');
+  assert.equal(owner404.status, 404);
+  assert.match(await carol.text(owner404), /まだ公開されていません/);
+  const anon = new Client();
+  const anon404 = await anon.get('/u/carol');
+  assert.equal(anon404.status, 404);
+  assert.doesNotMatch(await anon.text(anon404), /まだ公開されていません/);
+
+  // A draft work is called out on the dashboard instead of silently
+  // missing from the published page.
+  await carol.request('POST', '/api/v1/me/works', {
+    json: { title: '下書き作品', visibility: 'draft', body_blocks: [] },
+  });
+  await carol.request('POST', '/api/v1/me/works', {
+    json: { title: '公開作品', visibility: 'public', body_blocks: [] },
+  });
+  // Japanese titles get readable work URLs, not random strings.
+  const slugs = db.prepare("SELECT w.slug FROM works w JOIN portfolios p ON p.id = w.portfolio_id JOIN users u ON u.id = p.user_id WHERE u.handle = 'carol' ORDER BY w.created_at").all().map((r) => r.slug);
+  assert.deepEqual(slugs, ['work', 'work-2']);
+  const dashWithDraft = await carol.text(await carol.get('/app'));
+  assert.match(dashWithDraft, /一覧に出ない作品があります/);
+  assert.match(dashWithDraft, /下書き 1件/);
+
+  // Publish through the GUI form, then the page is reachable by anyone,
+  // including with a capitalised handle in the shared URL.
+  const published = await carol.postForm('/app/publish', { visibility: 'public' });
+  assert.equal(published.status, 303);
+  const dashAfter = await carol.text(await carol.get('/app'));
+  assert.match(dashAfter, /<a[^>]*href="\/u\/carol"/);
+  const publicPage = await anon.text(await anon.get('/u/carol'));
+  assert.match(publicPage, /公開作品/);
+  assert.doesNotMatch(publicPage, /下書き作品/);
+  assert.equal((await anon.get('/u/Carol')).status, 200);
+  assert.equal((await anon.get('/u/CAROL')).status, 200);
+
+  // Posting "draft" to the publish endpoint (stale form) must not
+  // unpublish the page.
+  await carol.postForm('/app/publish', { visibility: 'draft' });
+  assert.equal((await anon.get('/u/carol')).status, 200);
+
+  // Editing after publishing surfaces an "unpublished changes" warning.
+  await carol.request('PUT', '/api/v1/me/portfolio', { json: { headline: '新しい肩書き' } });
+  // updated_at has second-level resolution in practice; force the gap the
+  // staleness check looks for instead of sleeping in the test.
+  db.prepare("UPDATE portfolios SET published_at = '2000-01-01T00:00:00.000Z' WHERE user_id = (SELECT id FROM users WHERE handle = 'carol')").run();
+  const dashStale = await carol.text(await carol.get('/app'));
+  assert.match(dashStale, /まだ公開ページに反映されていません/);
+  const profilePage = await carol.text(await carol.get('/app/profile'));
+  assert.match(profilePage, /まだ公開ページに反映されていません/);
+});
+
 test('account deletion removes data and reserves the handle', async () => {
   const bob = new Client();
   await devLogin(bob, { email: 'bob@example.com', name: 'ボブ' });

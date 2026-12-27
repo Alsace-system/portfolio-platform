@@ -1,0 +1,49 @@
+# Docker build のコンテキストから外すもの。
+# Dockerfile が COPY するのは package.json / src/ / public/ だけなので、
+# それ以外（とくに .env や data/ の秘密情報・実データ）を
+# ビルダーへ送らないための安全策でもある。
+
+# バージョン管理・CI
+.git
+.github
+
+# 環境変数・秘密情報（.env.example もイメージには不要）
+.env
+.env.*
+
+# アプリの実データ（SQLite DB・アップロードメディア）
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 依存・ログ・一時ファイル
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+*.log
+tmp/
+.cache/
+
+# イメージに入れないドキュメント・テスト・デプロイ設定
+docs/
+test/
+api/
+deploy/
+README.md
+docker-compose.yml
+LICENCE
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

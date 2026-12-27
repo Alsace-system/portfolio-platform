@@ -10,7 +10,8 @@ import {
 } from './util.mjs';
 import {
   layout, flash, csrfField, renderPortfolio, renderWorkDetail, reportForm,
-  visibilityOptions, VISIBILITY_LABELS,
+  visibilityOptions, publishVisibilityOptions,
+  VISIBILITY_LABELS, WORK_VISIBILITY_LABELS,
 } from './views.mjs';
 import { pkcePair, discordAuthorizeUrl, discordCallback } from './auth.mjs';
 
@@ -155,17 +156,73 @@ export function createApp(config) {
   }
 
   function publicPortfolio(handle) {
+    // Handles are stored lowercase; a shared URL typed or auto-capitalised
+    // with capitals (/u/Alice) must still reach the page.
+    const normalized = String(handle || '').trim().toLowerCase();
     const row = db.prepare(`
       SELECT u.*, p.id AS portfolio_id, p.published_snapshot, p.visibility AS p_visibility,
              p.moderation_hidden AS p_hidden
-      FROM users u JOIN portfolios p ON p.user_id = u.id WHERE u.handle = ?`).get(handle);
+      FROM users u JOIN portfolios p ON p.user_id = u.id WHERE u.handle = ?`).get(normalized);
     if (!row || !row.published_snapshot || row.p_hidden) return null;
     if (row.status === 'suspended') return null;
     // eligibility_suspended (left the server): the page stays up until an
     // admin acts on it (hide / suspend). See design.md §6.5.
-    const snapshot = JSON.parse(row.published_snapshot);
+    let snapshot;
+    try { snapshot = JSON.parse(row.published_snapshot); } catch { return null; }
     if (!snapshot || snapshot.visibility === 'draft') return null;
+    // Tolerate snapshots written by older versions (missing fields).
+    snapshot.profile = { handle: row.handle, display_name: row.display_name, ...(snapshot.profile || {}) };
+    snapshot.works = Array.isArray(snapshot.works) ? snapshot.works : [];
     return { user: row, portfolioId: row.portfolio_id, snapshot };
+  }
+
+  // Why a public URL is not showing, in words the owner can act on. Shown
+  // only to the logged-in owner; everyone else gets a plain 404 so the
+  // existence / state of an unpublished page is not leaked.
+  function publicNotFound(ctx, handle, kind = 'portfolio') {
+    const normalized = String(handle || '').trim().toLowerCase();
+    let body = `<h1>ページが見つかりません</h1>
+      <p>URLが違うか、このページはまだ公開されていない可能性があります。</p>
+      <p><a href="/">トップへ戻る</a></p>`;
+    if (ctx.user && ctx.user.handle === normalized) {
+      const portfolio = portfolioOf(ctx.user.id);
+      let reason;
+      if (ctx.user.status === 'suspended') {
+        reason = 'アカウントが停止されているため、公開ページは表示されません。';
+      } else if (portfolio.moderation_hidden) {
+        reason = '運営により公開ページが非表示になっています。お問い合わせください。';
+      } else if (!portfolio.published_snapshot) {
+        reason = 'あなたのページはまだ公開されていません。編集しただけでは外部からは見えません。ホームで「公開する」を押してください。';
+      } else if (kind === 'work') {
+        reason = 'この作品は公開ページに出ていません。作品の公開範囲が「下書き」か、公開後に追加・変更してまだ再公開していない可能性があります。';
+      } else {
+        reason = '公開ページが表示できない状態です。ホームで公開状態を確認してください。';
+      }
+      body = `<h1>ページが見つかりません</h1>
+        <p class="notice error">${esc(reason)}</p>
+        <p><a class="btn" href="/app#publish">ホームで公開状態を確認する</a>
+        <a class="btn btn-outline" href="/app/works">作品の公開範囲を確認する</a></p>`;
+    }
+    return page(ctx, 'ページが見つかりません', body, { status: 404, noindex: true });
+  }
+
+  // True when the draft (profile or any work) was edited after the last
+  // publish, i.e. the public page no longer matches what the owner sees
+  // in the editor / preview.
+  function hasUnpublishedChanges(portfolio, works) {
+    if (!portfolio.published_snapshot || !portfolio.published_at) return false;
+    const publishedAt = Date.parse(portfolio.published_at);
+    const latest = Math.max(
+      Date.parse(portfolio.updated_at || 0) || 0,
+      ...works.map((w) => Date.parse(w.updated_at || 0) || 0),
+    );
+    return latest > publishedAt + 2000;
+  }
+
+  // Mark the draft as changed for hasUnpublishedChanges() when an edit does
+  // not itself bump a timestamp (reorder, delete).
+  function touchDraft(userId) {
+    db.prepare('UPDATE portfolios SET updated_at = ? WHERE user_id = ?').run(nowIso(), userId);
   }
 
   // ---------- login / eligibility ----------
@@ -494,19 +551,28 @@ export function createApp(config) {
         : '';
     page(ctx, 'トップ', `
       <section class="hero">
-        <h1>作品を、フォームに書くだけで公開。</h1>
-        <p class="lead">コードやMarkdownを知らなくても、スマホやPCのブラウザだけで
-        自分のポートフォリオを作って公開できます。<strong>完全無料</strong>です。</p>
+        <p class="hero-kicker">PORTFOLIO — 対象Discordサーバーのメンバー向け</p>
+        <h1>自分の作品を置くページを、ここで作れます。</h1>
+        <p class="lead">プロフィールと作品をフォームに入力して、「公開する」を押すと
+        誰でも見られるページになります。HTMLやMarkdownの知識は要りません。
+        スマホのブラウザからでも編集できます。<strong>完全無料</strong>で、有料プランはありません。</p>
         ${modeNote}
-        <p><a class="btn" href="/login">Discordで始める</a> <a class="btn btn-outline" href="/help">使い方を見る</a></p>
-        <p class="muted">公開ページはどなたでも閲覧できます。ポートフォリオを作成・編集できるのは、
-        対象Discordサーバーのメンバーです。</p>
+        <p class="hero-actions"><a class="btn" href="/login">Discordでログインして始める</a>
+        <a class="btn btn-outline" href="/help">使い方を見る</a></p>
+        <p class="muted">公開ページはどなたでも閲覧できます。ページを作成・編集・公開できるのは、
+        対象Discordサーバーのメンバーだけです。</p>
       </section>
-      <section class="features">
-        <div class="feature"><h2>見たまま編集</h2><p>編集画面の横に公開時の見た目を表示。スマホでは切り替えて確認できます。</p></div>
-        <div class="feature"><h2>下書きと公開を分離</h2><p>編集中の内容は公開されません。「公開」ボタンを押した時点の内容だけが見えます。</p></div>
-        <div class="feature"><h2>データは持ち出せる</h2><p>全コンテンツと画像をZIPでダウンロードでき、アカウント削除も自分で完結できます。</p></div>
-      </section>`);
+      <ol class="features">
+        <li class="feature"><span class="feature-no">01</span><h2>編集とプレビュー</h2>
+          <p>プロフィール・スキル・経歴・作品をフォームで編集します。編集中の見た目は
+          プレビューでその場で確認できます。入力内容は自動で下書き保存されます。</p></li>
+        <li class="feature"><span class="feature-no">02</span><h2>下書きと公開は別</h2>
+          <p>編集しただけでは外部に見えません。ホームで「公開する」を押した時点の内容が
+          公開ページに反映されます。検索に載せるか、リンクを知っている人だけにするかも選べます。</p></li>
+        <li class="feature"><span class="feature-no">03</span><h2>データの持ち出しと削除</h2>
+          <p>書いた内容とアップロードした画像は、ZIPでまとめてダウンロードできます。
+          アカウント削除も設定画面から自分で完結できます。</p></li>
+      </ol>`);
   }
 
   function loginPage(ctx, error = '') {
@@ -582,6 +648,11 @@ export function createApp(config) {
     const portfolio = portfolioOf(user.id);
     const works = worksOf(portfolio.id);
     const publicUrl = user.handle ? `${config.baseUrl}/u/${user.handle}` : '';
+    const isPublished = !!portfolio.published_snapshot && !portfolio.moderation_hidden
+      && user.status !== 'suspended';
+    const stale = hasUnpublishedChanges(portfolio, works);
+    const draftWorks = works.filter((w) => w.visibility === 'draft');
+    const unlistedWorks = works.filter((w) => w.visibility === 'unlisted');
     const checklist = [
       ['表示名', !!user.display_name, '/app/profile'],
       ['肩書き', !!portfolio.headline, '/app/profile'],
@@ -591,35 +662,53 @@ export function createApp(config) {
       ['作品を1つ以上', works.length > 0, '/app/works/new'],
       ['公開中', !!portfolio.published_snapshot, null],
     ];
+    // The public URL is only presented as a live link once the page is
+    // actually published. Before that it 404s for everyone, which read as
+    // "the public page is broken" rather than "not published yet".
+    const urlBlock = !publicUrl ? '' : isPublished
+      ? `<p>公開URL: <a class="public-url" href="/u/${esc(user.handle)}">${esc(publicUrl)}</a>
+          <button class="btn btn-small btn-outline" type="button" data-copy="${esc(publicUrl)}">コピー</button></p>`
+      : `<p>あなたのページのURL（予定）: <span class="public-url">${esc(publicUrl)}</span></p>
+         <p class="notice error">${portfolio.published_snapshot
+           ? '現在このURLは外部から見えない状態です。上の案内をご確認ください。'
+           : 'まだ公開されていないため、このURLを開いても外部からは見えません（404になります）。下の「公開」で「公開する」を押してください。'}</p>`;
+    const hiddenWorksNote = (draftWorks.length || unlistedWorks.length)
+      ? `<p class="notice">公開ページの一覧に出ない作品があります:
+          ${draftWorks.length ? `下書き ${draftWorks.length}件（自分だけ）` : ''}${draftWorks.length && unlistedWorks.length ? '、' : ''}${unlistedWorks.length ? `限定公開 ${unlistedWorks.length}件（作品URLを知っている人だけ。一覧には出ません）` : ''}。
+          一覧に出したい作品は<a href="/app/works">作品一覧</a>から公開範囲を「公開」に変えて、もう一度公開してください。</p>`
+      : '';
     const publishForm = canEdit(user) ? `
-      <section class="card"><h2>公開</h2>
-        <p>現在の状態: <strong>${portfolio.published_snapshot ? esc(VISIBILITY_LABELS[portfolio.visibility]) : '未公開（下書き）'}</strong>
+      <section class="card" id="publish"><h2>公開</h2>
+        <p class="publish-status">現在の状態: <strong>${portfolio.published_snapshot ? esc(VISIBILITY_LABELS[portfolio.visibility]) : '未公開'}</strong>
         ${portfolio.published_at ? `<span class="muted">最終公開 ${esc(portfolio.published_at.slice(0, 16).replace('T', ' '))}</span>` : ''}</p>
-        <p class="muted">公開ボタンを押した時点の下書きが公開ページに反映されます。その後の編集は、次に公開するまで見えません。</p>
+        ${stale ? '<p class="notice error">公開したあとに編集した内容が、まだ公開ページに反映されていません。下のボタンでもう一度公開してください。</p>' : ''}
+        <p class="muted">「公開する」を押した時点の下書きが公開ページに反映されます。
+        その後の編集は、次に公開するまで外部に見えません。作品ごとの公開範囲が「下書き」の作品は一覧に出ません。</p>
+        ${hiddenWorksNote}
         <form method="post" action="/app/publish" class="inline-form">
           ${csrfField(ensureCsrf(ctx))}
-          <label>公開範囲<select name="visibility">${visibilityOptions(portfolio.visibility === 'draft' ? 'public' : portfolio.visibility)}</select></label>
-          <button class="btn" type="submit">公開する</button>
+          <label>公開範囲<select name="visibility">${publishVisibilityOptions(portfolio.visibility === 'draft' ? 'public' : portfolio.visibility)}</select></label>
+          <button class="btn" type="submit">${portfolio.published_snapshot ? 'もう一度公開して反映する' : '公開する'}</button>
         </form>
         ${portfolio.published_snapshot ? `<form method="post" action="/app/unpublish" class="inline-form">
           ${csrfField(ensureCsrf(ctx))}
-          <button class="btn btn-outline" type="submit" data-confirm="公開を取り消しますか？">非公開にする</button></form>` : ''}
+          <button class="btn btn-outline" type="submit" data-confirm="非公開にしますか？公開URLは開けなくなります。">非公開にする</button></form>` : ''}
         ${portfolio.moderation_hidden ? '<p class="notice error">運営により公開ページが非表示になっています。お問い合わせください。</p>' : ''}
       </section>` : '';
     page(ctx, 'ホーム', `
       <h1>こんにちは、${esc(user.display_name)}さん</h1>
       ${flash(ctx.query)}${statusNotice(user)}
-      ${publicUrl ? `<p>公開URL: <a href="/u/${esc(user.handle)}">${esc(publicUrl)}</a>
-        <button class="btn btn-small btn-outline" type="button" data-copy="${esc(publicUrl)}">コピー</button></p>` : ''}
-      <section class="card"><h2>準備チェック</h2>
-        <ul class="checklist">${checklist.map(([label, done, href]) =>
-          `<li>${done ? '✅' : '⬜'} ${href && !done ? `<a href="${href}">${esc(label)}</a>` : esc(label)}</li>`).join('')}</ul>
-      </section>
+      ${urlBlock}
       ${publishForm}
       <section class="card"><h2>編集</h2>
         <p><a class="btn btn-outline" href="/app/profile">プロフィールを編集</a>
         <a class="btn btn-outline" href="/app/works">作品を編集（${works.length}件）</a>
         <a class="btn btn-outline" href="/app/preview">下書きプレビュー</a></p>
+        <p class="muted">編集内容は自動で下書き保存されますが、公開ページには「公開する」を押すまで反映されません。</p>
+      </section>
+      <section class="card"><h2>準備チェック</h2>
+        <ul class="checklist">${checklist.map(([label, done, href]) =>
+          `<li><span class="check-state${done ? ' done' : ''}">${done ? '済' : '未'}</span>${href && !done ? `<a href="${href}">${esc(label)}</a>` : esc(label)}</li>`).join('')}</ul>
       </section>`);
   }
 
@@ -642,7 +731,7 @@ export function createApp(config) {
     const user = ctx.user;
     const portfolio = portfolioOf(user.id);
     page(ctx, 'プロフィール編集', `
-      <h1>プロフィール編集</h1>${flash(ctx.query)}${statusNotice(user)}
+      <h1>プロフィール編集</h1>${flash(ctx.query)}${statusNotice(user)}${publishReminder(user)}
       <div class="edit-layout">
       <form method="post" action="/app/profile" data-autosave>
         ${csrfField(ensureCsrf(ctx))}
@@ -672,15 +761,35 @@ export function createApp(config) {
       </div>`);
   }
 
+  // Shown on edit screens: saving a draft never changes the public page.
+  function publishReminder(user) {
+    if (!canEdit(user)) return '';
+    const portfolio = portfolioOf(user.id);
+    const works = worksOf(portfolio.id);
+    if (!portfolio.published_snapshot) {
+      return '<p class="notice">このページはまだ公開されていません。編集が終わったら、<a href="/app#publish">ホームで「公開する」</a>を押してください。押すまでは外部からは見えません。</p>';
+    }
+    if (hasUnpublishedChanges(portfolio, works)) {
+      return '<p class="notice">公開後に編集した内容は、まだ公開ページに反映されていません。<a href="/app#publish">ホームでもう一度公開</a>してください。</p>';
+    }
+    return '';
+  }
+
   function worksPage(ctx) {
     const user = ctx.user;
     const portfolio = portfolioOf(user.id);
     const works = worksOf(portfolio.id);
+    const stateNote = (w) => w.visibility === 'draft'
+      ? '下書きのため、公開してもページに出ません。'
+      : w.visibility === 'unlisted'
+        ? '限定公開のため、ページの一覧には出ません。作品URLを知っている人だけ見られます。'
+        : '公開時にページの一覧へ出ます。';
     const rows = works.map((w, i) => `<li class="work-row">
       <div><strong>${esc(w.title || '（無題）')}</strong>
-        <span class="tag">${esc(VISIBILITY_LABELS[w.visibility])}</span>
+        <span class="tag">${esc(WORK_VISIBILITY_LABELS[w.visibility] || VISIBILITY_LABELS[w.visibility])}</span>
         ${w.moderation_hidden ? '<span class="tag tag-danger">運営により非表示</span>' : ''}
-        <div class="muted">/u/${esc(user.handle)}/works/${esc(w.slug)}</div></div>
+        <span class="work-state">${stateNote(w)}</span>
+        <div class="muted mono">/u/${esc(user.handle)}/works/${esc(w.slug)}</div></div>
       <div class="row-actions">
         <form method="post" action="/app/works/${esc(w.id)}/move">${csrfField(ensureCsrf(ctx))}
           <input type="hidden" name="dir" value="up"><button class="btn btn-small btn-outline" ${i === 0 ? 'disabled' : ''} aria-label="上へ">↑</button></form>
@@ -689,7 +798,7 @@ export function createApp(config) {
         <a class="btn btn-small" href="/app/works/${esc(w.id)}">編集</a>
       </div></li>`).join('');
     page(ctx, '作品', `
-      <h1>作品・実績</h1>${flash(ctx.query)}${statusNotice(user)}
+      <h1>作品・実績</h1>${flash(ctx.query)}${statusNotice(user)}${publishReminder(user)}
       ${works.length ? `<ul class="work-list">${rows}</ul>`
         : '<p class="notice">まだ作品がありません。最初の作品を追加してみましょう（例: 制作物、参加イベント、受賞歴）。</p>'}
       <p><a class="btn" href="/app/works/new">＋ 作品を追加</a></p>
@@ -736,7 +845,9 @@ export function createApp(config) {
           <button type="button" class="btn btn-outline btn-small" data-block-add>＋ ブロックを追加</button>
         </fieldset>
         <fieldset><legend>関連リンク</legend>${linkRows(JSON.parse(w.links || '[]'), 5)}</fieldset>
-        <label>この作品の公開範囲<select name="visibility">${visibilityOptions(w.visibility)}</select></label>
+        <label>この作品の公開範囲<select name="visibility">${visibilityOptions(w.visibility, WORK_VISIBILITY_LABELS)}</select>
+          <span class="muted">「下書き」の作品は、ページを公開しても出ません。「限定公開」は作品URLを知っている人だけが見られ、一覧には出ません。
+          一覧に出したい場合は「公開」にしてください。変更はホームで公開するまで外部に反映されません。</span></label>
         <p class="save-status muted" data-save-status></p>
         <button class="btn" type="submit">保存する</button>
         <a class="btn btn-outline" href="/app/works">一覧へ戻る</a>
@@ -1043,7 +1154,7 @@ export function createApp(config) {
     }
     if (method === 'GET' && seg[0] === 'u' && seg.length === 2) {
       const found = publicPortfolio(seg[1]);
-      if (!found) throw new HttpError(404, 'ページが見つかりません。');
+      if (!found) return publicNotFound(ctx, seg[1]);
       const snap = found.snapshot;
       ensureCsrf(ctx);
       return page(ctx, snap.profile.display_name,
@@ -1054,9 +1165,9 @@ export function createApp(config) {
     }
     if (method === 'GET' && seg[0] === 'u' && seg[2] === 'works' && seg.length === 4) {
       const found = publicPortfolio(seg[1]);
-      if (!found) throw new HttpError(404, 'ページが見つかりません。');
+      if (!found) return publicNotFound(ctx, seg[1]);
       const work = found.snapshot.works.find((w) => w.slug === seg[3] && w.visibility !== 'draft');
-      if (!work) throw new HttpError(404, 'ページが見つかりません。');
+      if (!work) return publicNotFound(ctx, seg[1], 'work');
       ensureCsrf(ctx);
       return page(ctx, work.title, renderWorkDetail(found.snapshot, work) + reportForm(ctx.csrf, 'work', work.id, seg[1]),
         { noindex: found.snapshot.visibility !== 'public' || work.visibility !== 'public',
@@ -1215,7 +1326,9 @@ export function createApp(config) {
     if (method === 'GET' && pathname === '/app/preview') {
       if (!requireOnboarded(ctx)) return;
       const portfolio = portfolioOf(ctx.user.id);
-      return page(ctx, 'プレビュー', renderPortfolio(draftSnapshot(ctx.user, portfolio), { preview: true, activeTag: ctx.query.get('tag') || '' }), { noindex: true });
+      const publishCta = canEdit(ctx.user)
+        ? '<p><a class="btn" href="/app#publish">ホームでこの内容を公開する</a></p>' : '';
+      return page(ctx, 'プレビュー', renderPortfolio(draftSnapshot(ctx.user, portfolio), { preview: true, activeTag: ctx.query.get('tag') || '' }) + publishCta, { noindex: true });
     }
     if (method === 'POST' && (pathname === '/app/publish' || pathname === '/app/unpublish')) {
       if (!requireEditable(ctx)) return;
@@ -1223,7 +1336,11 @@ export function createApp(config) {
       checkCsrf(ctx, form);
       if (pathname === '/app/publish') {
         const visibility = form.get('visibility');
-        if (visibility === 'draft') { unpublish(ctx.user); return redirect(ctx, '/app?notice=' + encodeURIComponent('非公開にしました。')); }
+        // A stale form offering "draft" must not silently unpublish the
+        // page when the owner pressed 公開する. Unpublishing is /app/unpublish.
+        if (!['public', 'unlisted'].includes(visibility)) {
+          return redirect(ctx, '/app?error=' + encodeURIComponent('公開範囲を選んでください。非公開にしたい場合は「非公開にする」ボタンを押してください。'));
+        }
         publish(ctx.user, visibility);
         return redirect(ctx, '/app?published=1');
       }
@@ -1284,6 +1401,7 @@ export function createApp(config) {
       checkCsrf(ctx, form);
       const work = ownWork(ctx.user, seg[2]);
       db.prepare('DELETE FROM works WHERE id = ?').run(work.id);
+      touchDraft(ctx.user.id);
       return redirect(ctx, '/app/works?notice=' + encodeURIComponent('作品を削除しました。公開ページへは次回公開時に反映されます。'));
     }
     if (method === 'POST' && seg[1] === 'works' && seg[3] === 'move') {
@@ -1295,8 +1413,8 @@ export function createApp(config) {
       const idx = works.findIndex((w) => w.id === seg[2]);
       const swap = form.get('dir') === 'up' ? idx - 1 : idx + 1;
       if (idx >= 0 && swap >= 0 && swap < works.length) {
-        db.prepare('UPDATE works SET sort_order = ? WHERE id = ?').run(works[swap].sort_order, works[idx].id);
-        db.prepare('UPDATE works SET sort_order = ? WHERE id = ?').run(works[idx].sort_order, works[swap].id);
+        db.prepare('UPDATE works SET sort_order = ?, updated_at = ? WHERE id = ?').run(works[swap].sort_order, nowIso(), works[idx].id);
+        db.prepare('UPDATE works SET sort_order = ?, updated_at = ? WHERE id = ?').run(works[idx].sort_order, nowIso(), works[swap].id);
       }
       return redirect(ctx, '/app/works');
     }
@@ -1385,6 +1503,7 @@ export function createApp(config) {
     db.prepare('DELETE FROM media WHERE id = ?').run(media.id);
     db.prepare('UPDATE portfolios SET avatar_media_id = NULL WHERE avatar_media_id = ?').run(media.id);
     db.prepare('UPDATE works SET cover_media_id = NULL WHERE cover_media_id = ?').run(media.id);
+    touchDraft(user.id);
     try { fs.unlinkSync(path.join(config.dataDir, 'media', media.storage_key)); } catch { /* already gone */ }
   }
 
@@ -1665,6 +1784,7 @@ export function createApp(config) {
           checkCsrf(ctx, form);
           const work = ownWork(user, seg[4]);
           db.prepare('DELETE FROM works WHERE id = ?').run(work.id);
+          touchDraft(user.id);
           return apiJson(200, { ok: true });
         }
       }

@@ -29,9 +29,15 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          # TODO: ビルドして push したイメージに置換する
-          image: portfolio-platform:latest
-          imagePullPolicy: IfNotPresent
+          # GitHub Actions が ghcr.io へ自動公開するイメージ。
+          # :dev は dev ブランチへの push ごとに更新される可変タグなので
+          # imagePullPolicy: Always で再取得する。本番で固定したい場合は
+          # :sha-<短縮SHA> や :1.2.3 のような不変タグに置換し、
+          # imagePullPolicy: IfNotPresent に戻してよい。
+          # パッケージが非公開の場合は imagePullSecrets（ghcr.io 用の
+          # docker-registry Secret）も必要。README の Kubernetes 節参照。
+          image: ghcr.io/alsace-system/portfolio-platform:dev
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 3000

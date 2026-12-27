@@ -41,7 +41,10 @@ export function slugify(text, fallbackPrefix = 'work') {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
-  return slug || `${fallbackPrefix}-${randomToken(4).toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+  // Non-ASCII titles (the common case here) get a readable fallback;
+  // uniqueWorkSlug() appends -2, -3, ... on collision. A random suffix
+  // made shared work URLs look broken.
+  return slug || fallbackPrefix;
 }
 
 export function parseCookies(req) {
